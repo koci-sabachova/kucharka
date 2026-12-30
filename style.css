@@ -587,6 +587,7 @@ body {
   z-index: 200;
 }
 .nav-btn {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -604,12 +605,26 @@ body {
   font-family: var(--sans);
   transition: color .15s;
 }
+.nav-btn.has-alert::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  transform: translateX(5px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--bg);
+}
 .nav-btn svg { transition: color .15s; }
 a.nav-btn { text-decoration: none; }
 .nav-btn.active { color: var(--accent); }
 
 /* ── KONCEPTY ── */
 #concepts-view { display: none; padding: 16px 20px; }
+#manual-view { display: none; height: calc(100dvh - 160px); }
+#manual-frame { width: 100%; height: 100%; border: 0; display: block; }
 .concept-deadline-banner {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 12px;
   background: linear-gradient(135deg, rgba(224,82,82,.18), rgba(224,82,82,.06));
@@ -647,6 +662,18 @@ a.nav-btn { text-decoration: none; }
   padding: 16px; cursor: pointer; transition: border-color .15s;
 }
 .concept-card:hover { border-color: var(--accent); }
+.export-rows { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.export-row {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px; display: flex; flex-direction: column; gap: 8px;
+}
+.export-row-name { font-size: 15px; font-weight: 600; }
+.export-row-missing { font-size: 12px; color: var(--danger); min-height: 15px; }
+.export-row label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.export-row input {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); font-family: var(--sans); font-size: 14px; padding: 8px 10px;
+}
 .concept-card-title { font-size: 18px; font-weight: 600; }
 .concept-card-sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .concept-progress-bar { height: 5px; border-radius: 3px; background: var(--surface2); margin-top: 12px; overflow: hidden; }
@@ -669,6 +696,8 @@ a.nav-btn { text-decoration: none; }
   color: var(--text); font-family: var(--sans); font-size: 16px; padding: 11px 12px; resize: vertical;
 }
 .concept-field-label { font-size: 13px; color: var(--muted); }
+.concept-field-row { display: flex; gap: 12px; }
+.concept-field-row label { flex: 1; min-width: 0; }
 .concept-tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .concept-tag {
   background: var(--surface2); border: 1px solid var(--border); border-radius: 99px;
@@ -751,6 +780,7 @@ a.nav-btn { text-decoration: none; }
 }
 .concept-drink-card:hover { border-color: var(--accent); }
 .concept-drink-name { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.concept-drink-name-en { font-size: 13px; font-weight: 400; color: var(--muted); }
 .concept-badge { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; border-radius: 99px; padding: 2px 9px; }
 .concept-badge-koncept { background: var(--surface2); color: var(--muted); }
 .concept-badge-ready { background: var(--accent); color: #141414; }

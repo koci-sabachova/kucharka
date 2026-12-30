@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "style.css"
+        ],
+        "createdAt": "2026-12-30T20:51:22.159Z",
+        "reason": "nav-btn.has-alert dot: zero-blur box-shadow ring in neutral --bg color, not a colored glow"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-30T20:51:36.320Z",
+        "reason": "nav-btn.has-alert dot: zero-blur box-shadow ring in neutral --bg color, not a colored glow"
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "manual.html"
+        ],
+        "createdAt": "2026-12-30T21:08:30.772Z",
+        "reason": "user confirmed: matches the rest of the app's existing Inter typeface (style.css), requested explicitly"
+      }
+    ]
+  }
+}

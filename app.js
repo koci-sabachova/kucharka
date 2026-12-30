@@ -586,7 +586,16 @@ function emptyCategory() {
 }
 function emptyCompRow() { return { ingredient: '', amount: '', unit: 'cl' }; }
 function emptyDrink() {
-  return { id: genId(), name: '', author: '', status: 'koncept', composition: [emptyCompRow()], glass: '', method: '', garnish: '', preps: '', allergens: '', pushedToSheet: false, createdAt: Date.now() };
+  return {
+    id: genId(), name: '', nameEn: '', author: '', status: 'koncept',
+    composition: [emptyCompRow()], glass: '', method: '', garnish: '', preps: '', allergens: '',
+    // Lístek/export fields (Export drinků spec, 2026-12-30) — filled by the
+    // drink's author here in Koncepty, not retrofitted onto already-synced
+    // Sheet drinks (those just show up as "missing" in the Export tab).
+    tasteProfile: '', tasteProfileEn: '', menuDescription: '', menuDescriptionEn: '',
+    price: '', menuSection: '', volume: '', validFrom: '', validTo: '',
+    pushedToSheet: false, createdAt: Date.now(),
+  };
 }
 function compRowFilled(row) { return row && row.ingredient && row.ingredient.trim(); }
 function compRowText(row) {
@@ -636,6 +645,16 @@ function nearestDeadline() {
   return bestUpcoming || bestOverdue;
 }
 
+// Red dot on the bottom-nav "Koncepty" icon, visible from any tab —
+// same "upcoming only, not overdue" rule as the in-page banner (overdue
+// deadlines are deliberately muted there, see nearestDeadline() above).
+function updateConceptsNavBadge() {
+  const btn = document.querySelector('.nav-btn[data-view="koncepty"]');
+  if (!btn || !concepts) return;
+  const info = nearestDeadline();
+  btn.classList.toggle('has-alert', !!info && info.diffDays >= 0);
+}
+
 function deadlineBannerHtml() {
   const info = nearestDeadline();
   if (!info) return '';
@@ -671,7 +690,9 @@ function renderConcepts() {
   else if (conceptsStage === 'categories') renderConceptCategories(container);
   else if (conceptsStage === 'drinks') renderConceptDrinks(container);
   else if (conceptsStage === 'drink-form') renderConceptDrinkForm(container);
+  else if (conceptsStage === 'export') return renderExport(container);
 
+  updateConceptsNavBadge();
   const banner = deadlineBannerHtml();
   if (banner) {
     container.insertAdjacentHTML('afterbegin', banner);
@@ -687,7 +708,9 @@ function renderConcepts() {
 function renderConceptYears(container) {
   const years = concepts.years.slice().sort((a, b) => b.id.localeCompare(a.id, 'cs', { numeric: true }));
   container.innerHTML = `
-    <div class="concept-heading"><h2>Koncepty drinků</h2></div>
+    <div class="concept-heading"><h2>Koncepty drinků</h2>
+      <button class="concept-btn" id="cy-export">Export drinků</button>
+    </div>
     <div class="concept-grid" id="concept-years-grid">
       ${years.map(y => {
         const catCount = y.categories.length;
@@ -710,6 +733,10 @@ function renderConceptYears(container) {
       conceptsStage = 'categories';
       renderConcepts();
     });
+  });
+  container.querySelector('#cy-export').addEventListener('click', () => {
+    conceptsStage = 'export';
+    renderConcepts();
   });
   container.querySelector('#add-year-btn').addEventListener('click', () => {
     const input = container.querySelector('#new-year-input');
@@ -893,6 +920,7 @@ function renderConceptDrinks(container) {
       <button type="button" class="concept-btn" id="cd-edit-cat">Upravit kategorii</button>
       <button type="button" class="concept-btn" id="cd-export">Export CSV (Ready)</button>
       <button type="button" class="concept-btn concept-btn-primary" id="cd-push" ${unpushed.length ? '' : 'disabled'}>Nahrát do Sheetu${unpushed.length ? ` (${unpushed.length})` : ''}</button>
+      <button type="button" class="concept-btn" id="cd-sync">Synchronizovat teď</button>
     </div>
     <p class="concept-card-sub" id="cd-push-msg">${esc(conceptsPushMsg)}</p>
     ${conceptsCsvOpen ? `<textarea class="concept-csv-out" readonly>${esc(categoryCsv(category, readyDrinks))}</textarea>
@@ -900,8 +928,8 @@ function renderConceptDrinks(container) {
     ${category.drinks.map(d => `
       <div class="concept-drink-card" data-drink="${escAttr(d.id)}">
         <button type="button" class="concept-drink-remove" data-del-drink="${escAttr(d.id)}">×</button>
-        <div class="concept-drink-name">${esc(d.name) || '(bez názvu)'}<span class="concept-badge concept-badge-${d.status}">${d.status === 'ready' ? 'Ready' : 'Koncept'}</span>${d.pushedToSheet ? '<span class="concept-badge concept-badge-pushed">✓ v Sheetu</span>' : ''}</div>
-        <div class="concept-drink-meta">${[d.author, d.glass, d.method].filter(Boolean).join(' · ')}</div>
+        <div class="concept-drink-name">${esc(d.name) || '(bez názvu)'}${d.nameEn ? ` <span class="concept-drink-name-en">/ ${esc(d.nameEn)}</span>` : ''}<span class="concept-badge concept-badge-${d.status}">${d.status === 'ready' ? 'Ready' : 'Koncept'}</span>${d.pushedToSheet ? '<span class="concept-badge concept-badge-pushed">✓ v Sheetu</span>' : ''}</div>
+        <div class="concept-drink-meta">${[d.author, d.glass, d.method, d.tasteProfile].filter(Boolean).join(' · ')}</div>
         <div class="concept-drink-comp">${esc(d.composition.map(compRowText).filter(Boolean).join(', '))}</div>
       </div>`).join('') || '<div class="empty"><div>Zatím žádný drink v téhle kategorii.</div></div>'}
   `;
@@ -963,6 +991,23 @@ function renderConceptDrinks(container) {
       pushMsg.textContent = conceptsPushMsg;
     }
   });
+  const syncBtn = container.querySelector('#cd-sync');
+  syncBtn.addEventListener('click', async () => {
+    syncBtn.disabled = true;
+    conceptsPushMsg = 'Spouštím synchronizaci…';
+    pushMsg.textContent = conceptsPushMsg;
+    try {
+      const res = await fetch('/api/trigger-sync', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Spuštění synchronizace selhalo.');
+      conceptsPushMsg = 'Synchronizace spuštěná, za pár minut se projeví v receptáři.';
+    } catch (err) {
+      conceptsPushMsg = `Chyba: ${err.message}`;
+    } finally {
+      syncBtn.disabled = false;
+      pushMsg.textContent = conceptsPushMsg;
+    }
+  });
   container.querySelectorAll('[data-drink]').forEach(el => {
     el.addEventListener('click', e => {
       if (e.target.closest('[data-del-drink]')) return;
@@ -1020,7 +1065,8 @@ function renderConceptDrinkForm(container) {
     <button class="back-btn" id="cf-back">← Zpět</button>
     <div class="concept-heading"><h2>${editingDrinkId ? 'Upravit drink' : 'Nový drink'}</h2></div>
     <div class="concept-form">
-      <label>Název<input id="cf-name" type="text" value="${escAttr(draft.name)}" placeholder="Název drinku"></label>
+      <label>Název (CZ)<input id="cf-name" type="text" value="${escAttr(draft.name)}" placeholder="Název drinku"></label>
+      <label>Název (EN)<input id="cf-name-en" type="text" value="${escAttr(draft.nameEn)}" placeholder="English name"></label>
       <label>Autor${acField('author', 'cf-author', draft.author, 'Kdo zapisuje')}</label>
 
       <div class="concept-status-toggle">
@@ -1059,6 +1105,21 @@ function renderConceptDrinkForm(container) {
 
       <label>Alergeny (nepovinné)<input id="cf-allergens" type="text" value="${escAttr(draft.allergens)}" placeholder="např. vejce, sója"></label>
 
+      <div class="concept-field-label">Pro lístek (export, nepovinné)</div>
+      <label>Chuťový profil (CZ, 3 slova přes •)<input id="cf-taste" type="text" value="${escAttr(draft.tasteProfile)}" placeholder="krátký • umami • výživný"></label>
+      <label>Chuťový profil (EN)<input id="cf-taste-en" type="text" value="${escAttr(draft.tasteProfileEn)}" placeholder="short • umami • hearty"></label>
+      <label>Popis na lístek (CZ)<textarea id="cf-menu-desc" rows="2" placeholder="Složení pro hosta, celé názvy značek, bez množství">${esc(draft.menuDescription)}</textarea></label>
+      <label>Popis na lístek (EN)<textarea id="cf-menu-desc-en" rows="2" placeholder="Guest-facing description, English">${esc(draft.menuDescriptionEn)}</textarea></label>
+      <div class="concept-field-row">
+        <label>Cena<input id="cf-price" type="text" inputmode="numeric" value="${escAttr(draft.price)}" placeholder="245"></label>
+        <label>Objem<input id="cf-volume" type="text" value="${escAttr(draft.volume)}" placeholder="např. 12 cl"></label>
+      </div>
+      <label>Sekce na lístku<input id="cf-menu-section" type="text" value="${escAttr(draft.menuSection)}" placeholder="např. Signature koktejly"></label>
+      <div class="concept-field-row">
+        <label>Platí od<input id="cf-valid-from" type="date" value="${escAttr(draft.validFrom)}"></label>
+        <label>Platí do<input id="cf-valid-to" type="date" value="${escAttr(draft.validTo)}"></label>
+      </div>
+
       <div class="concept-form-actions-sticky">
         <div class="concept-form-error" id="cf-error" hidden></div>
         <div class="concept-form-actions">
@@ -1075,9 +1136,19 @@ function renderConceptDrinkForm(container) {
     renderConcepts();
   });
   container.querySelector('#cf-name').addEventListener('input', e => draft.name = e.target.value);
+  container.querySelector('#cf-name-en').addEventListener('input', e => draft.nameEn = e.target.value);
   container.querySelector('#cf-allergens').addEventListener('input', e => draft.allergens = e.target.value);
   container.querySelector('#cf-method').addEventListener('input', e => draft.method = e.target.value);
   container.querySelector('#cf-preps').addEventListener('input', e => draft.preps = e.target.value);
+  container.querySelector('#cf-taste').addEventListener('input', e => draft.tasteProfile = e.target.value);
+  container.querySelector('#cf-taste-en').addEventListener('input', e => draft.tasteProfileEn = e.target.value);
+  container.querySelector('#cf-menu-desc').addEventListener('input', e => draft.menuDescription = e.target.value);
+  container.querySelector('#cf-menu-desc-en').addEventListener('input', e => draft.menuDescriptionEn = e.target.value);
+  container.querySelector('#cf-price').addEventListener('input', e => draft.price = e.target.value);
+  container.querySelector('#cf-volume').addEventListener('input', e => draft.volume = e.target.value);
+  container.querySelector('#cf-menu-section').addEventListener('input', e => draft.menuSection = e.target.value);
+  container.querySelector('#cf-valid-from').addEventListener('input', e => draft.validFrom = e.target.value);
+  container.querySelector('#cf-valid-to').addEventListener('input', e => draft.validTo = e.target.value);
 
   container.querySelectorAll('.status-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1211,12 +1282,257 @@ function renderConceptDrinkForm(container) {
   });
 }
 
+// ── EXPORT DRINKŮ (Export drinků spec, 2026-12-30) ──
+// Two output shapes from the same selected drinks: "tabulka podkladů"
+// (COB_PRINT_INDD_EDIT layout, CZ cols B-D / EN cols F-H, signatures get
+// 3 rows — name+price, chuťový profil, popis) and "web" (one row per drink,
+// CZ/EN exported separately since that's how the site itself switches).
+// Edits typed into the Export tab are transient (exportEdits, not persisted)
+// — concept drinks' authoritative fields live in Koncepty; this just lets
+// whoever runs the export (e.g. confirming cena) adjust before copy/download
+// without a trip back to the drink's own form.
+const EXPORT_CHECKED_KEY = 'cobra-export-checked';
+function loadExportChecked() {
+  try { return new Set(JSON.parse(localStorage.getItem(EXPORT_CHECKED_KEY) || '[]')); }
+  catch { return new Set(); }
+}
+function saveExportChecked(set) { localStorage.setItem(EXPORT_CHECKED_KEY, JSON.stringify(Array.from(set))); }
+let exportSelectedCats = loadExportChecked();
+let exportEdits = {};
+let exportWebLang = 'cz';
+
+const MENU_STRIP_UNITS = ['cl', 'ml', 'dl', 'g', 'ks', 'dash', 'kapky', 'lžíce', 'lžička'];
+const MENU_STRIP_RE = new RegExp(`^[\\d.,/]+\\s*(?:${MENU_STRIP_UNITS.join('|')})\\.?\\s*`, 'i');
+function stripQty(s) { return String(s || '').replace(MENU_STRIP_RE, '').trim(); }
+
+function recipeToExportRow(r) {
+  const isNealko = r.category === 'nealko' || (r.tags || []).includes('nealko');
+  return {
+    exportId: 'recipe:' + r.id, kind: 'recipe',
+    threeRow: r.category === 'signatures' || r.category === 'old_signatures',
+    name: r.name, nameEn: '', isNealko,
+    tasteProfile: '', tasteProfileEn: '',
+    menuDescription: (r.ingredients || []).map(stripQty).filter(Boolean).join(', '), menuDescriptionEn: '',
+    price: '', volume: '', allergens: '',
+    menuSection: r.category_label || r.category,
+    validFrom: '', validTo: '',
+  };
+}
+function conceptDrinkToExportRow(d, category) {
+  return {
+    exportId: 'concept:' + d.id, kind: 'concept', threeRow: true,
+    name: d.name, nameEn: d.nameEn || '', isNealko: /\bN\/A$/i.test(d.name.trim()),
+    tasteProfile: d.tasteProfile || '', tasteProfileEn: d.tasteProfileEn || '',
+    menuDescription: d.menuDescription || d.composition.map(compRowText).filter(Boolean).map(stripQty).join(', '),
+    menuDescriptionEn: d.menuDescriptionEn || '',
+    price: d.price || '', volume: d.volume || '', allergens: d.allergens || '',
+    menuSection: d.menuSection || category.name,
+    validFrom: d.validFrom || '', validTo: d.validTo || '',
+  };
+}
+
+function collectExportCategories() {
+  const cats = [];
+  sortCats(Object.keys(CAT_LABELS)).forEach(key => {
+    const count = recipes.filter(r => r.category === key).length;
+    if (count) cats.push({ exportKey: 'recipe:' + key, label: CAT_LABELS[key], count });
+  });
+  (concepts?.years || []).forEach(y => (y.categories || []).forEach(c => {
+    const readyCount = c.drinks.filter(d => d.status === 'ready').length;
+    if (readyCount) cats.push({ exportKey: 'concept:' + y.id + ':' + c.id, label: `${c.name} (koncepty ${y.id})`, count: readyCount });
+  }));
+  return cats;
+}
+
+function gatherExportRows() {
+  const rows = [];
+  exportSelectedCats.forEach(key => {
+    if (key.startsWith('recipe:')) {
+      const catKey = key.slice('recipe:'.length);
+      recipes.filter(r => r.category === catKey).forEach(r => rows.push(recipeToExportRow(r)));
+    } else if (key.startsWith('concept:')) {
+      const [, yearId, catId] = key.split(':');
+      const category = findCategory(yearId, catId);
+      if (category) category.drinks.filter(d => d.status === 'ready').forEach(d => rows.push(conceptDrinkToExportRow(d, category)));
+    }
+  });
+  rows.forEach(r => { if (exportEdits[r.exportId]) Object.assign(r, exportEdits[r.exportId]); });
+  return rows;
+}
+
+function exportMissing(row) {
+  const missing = [];
+  if (!row.tasteProfile) missing.push('chuťový profil');
+  if (!row.menuDescription) missing.push('popis');
+  if (!row.price) missing.push('cena');
+  return missing;
+}
+
+function exportDisplayName(name, nameEn, isNealko, lang) {
+  const base = String(lang === 'en' ? nameEn : name || '').replace(/\s*N\/A$/i, '').trim();
+  if (!base) return '';
+  return isNealko ? `${base} (N/A)` : base;
+}
+
+// Signatures get 3 rows (name+cena / chuťový profil / popis), everything
+// else 1 row (name + cena) — per spec. CZ in B-D, EN in F-H, column E is a
+// spacer (matches the gap in COB_PRINT_INDD_EDIT; col A "STRANA" untouched).
+function buildPrintRows(rows) {
+  const sections = {};
+  rows.forEach(r => (sections[r.menuSection || '(bez sekce)'] ||= []).push(r));
+  const out = [];
+  Object.keys(sections).sort().forEach(sec => {
+    out.push(['', sec, '', '', '', sec, '', '']);
+    sections[sec].forEach(r => {
+      const nameCz = exportDisplayName(r.name, r.nameEn, r.isNealko, 'cz');
+      const nameEn = exportDisplayName(r.name, r.nameEn, r.isNealko, 'en');
+      if (r.threeRow) {
+        out.push(['', nameCz, r.price, '', '', nameEn, r.price, '']);
+        out.push(['', r.tasteProfile, '', '', '', r.tasteProfileEn, '', '']);
+        out.push(['', r.menuDescription, '', '', '', r.menuDescriptionEn, '', '']);
+      } else {
+        out.push(['', nameCz, '', r.price, '', nameEn, '', r.price]);
+      }
+    });
+  });
+  return out;
+}
+
+function platiStr(r) {
+  if (!r.validFrom && !r.validTo) return '';
+  if (r.validFrom && r.validTo) return `${r.validFrom} – ${r.validTo}`;
+  return r.validFrom ? `od ${r.validFrom}` : `do ${r.validTo}`;
+}
+
+// CZ/EN exported separately — matches how the website itself switches
+// language, instead of one bilingual sheet like the print table.
+function buildWebRows(rows, lang) {
+  const header = ['Sekce', 'Platí', 'Vaří', 'Název', 'Popis', 'Chuťový profil', 'Objem', 'Cena', 'Alergeny'];
+  const body = rows.map(r => [
+    r.menuSection, platiStr(r), '',
+    exportDisplayName(r.name, r.nameEn, r.isNealko, lang),
+    lang === 'en' ? r.menuDescriptionEn : r.menuDescription,
+    lang === 'en' ? r.tasteProfileEn : r.tasteProfile,
+    r.volume, r.price, r.allergens,
+  ]);
+  return [header, ...body];
+}
+
+function tsvCell(v) { return String(v ?? '').replace(/[\t\n]/g, ' '); }
+async function copyRowsToClipboard(rows, btn) {
+  try {
+    await navigator.clipboard.writeText(rows.map(r => r.map(tsvCell).join('\t')).join('\n'));
+    if (btn) { const t = btn.textContent; btn.textContent = 'Zkopírováno ✓'; setTimeout(() => { btn.textContent = t; }, 1500); }
+  } catch { alert('Nepodařilo se zkopírovat, zkus to znovu.'); }
+}
+function downloadXlsx(rows, filename, sheetName) {
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([out], { type: 'application/octet-stream' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function renderExport(container) {
+  const cats = collectExportCategories();
+  const rows = gatherExportRows();
+
+  const catListHtml = cats.length
+    ? cats.map(c => `<button type="button" class="setup-chip${exportSelectedCats.has(c.exportKey) ? ' active' : ''}" data-cat="${escAttr(c.exportKey)}">${esc(c.label)} (${c.count})</button>`).join('')
+    : '<div class="empty"><div>Zatím nejsou žádné kategorie k exportu.</div></div>';
+
+  const rowsHtml = rows.map(r => {
+    const missing = exportMissing(r);
+    return `
+      <div class="export-row" data-id="${escAttr(r.exportId)}">
+        <div class="export-row-name">${esc(r.name)}${r.nameEn ? ` <span class="concept-drink-name-en">/ ${esc(r.nameEn)}</span>` : ''}</div>
+        <div class="export-row-missing">${missing.length ? `Chybí: ${missing.join(', ')}` : ''}</div>
+        <div class="concept-field-row">
+          <label>Chuťový profil CZ<input type="text" data-f="tasteProfile" value="${escAttr(r.tasteProfile)}" placeholder="krátký • umami • výživný"></label>
+          <label>Cena<input type="text" inputmode="numeric" data-f="price" value="${escAttr(r.price)}" placeholder="245"></label>
+        </div>
+        <label>Popis na lístek CZ<input type="text" data-f="menuDescription" value="${escAttr(r.menuDescription)}"></label>
+        <label>Sekce na lístku<input type="text" data-f="menuSection" value="${escAttr(r.menuSection)}"></label>
+      </div>`;
+  }).join('');
+
+  container.innerHTML = `
+    <button class="back-btn" id="exp-back">← Zpět</button>
+    <div class="concept-heading"><h2>Export drinků</h2></div>
+    <div class="concept-field-label">Kategorie k exportu</div>
+    <div class="setup-filter">${catListHtml}</div>
+    ${rows.length ? `<div class="export-rows">${rowsHtml}</div>` : '<div class="empty"><div>Zaškrtni kategorii výš.</div></div>'}
+    ${rows.length ? `
+      <div class="concept-field-label" style="margin-top:16px">Export pro tabulku podkladů (COB_PRINT_INDD_EDIT)</div>
+      <div class="concept-form-actions">
+        <button type="button" class="concept-btn" id="exp-print-copy">Zkopírovat</button>
+        <button type="button" class="concept-btn" id="exp-print-dl">Stáhnout .xlsx</button>
+      </div>
+      <div class="concept-field-label" style="margin-top:16px">Export pro web</div>
+      <div class="concept-status-toggle">
+        <button type="button" class="status-btn${exportWebLang === 'cz' ? ' active' : ''}" data-lang="cz">Čeština</button>
+        <button type="button" class="status-btn${exportWebLang === 'en' ? ' active' : ''}" data-lang="en">English</button>
+      </div>
+      <div class="concept-form-actions" style="margin-top:8px">
+        <button type="button" class="concept-btn" id="exp-web-copy">Zkopírovat</button>
+        <button type="button" class="concept-btn" id="exp-web-dl">Stáhnout .xlsx</button>
+      </div>` : ''}
+  `;
+
+  container.querySelector('#exp-back').addEventListener('click', () => {
+    conceptsStage = 'years';
+    renderConcepts();
+  });
+  container.querySelectorAll('.setup-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      const key = chip.dataset.cat;
+      if (exportSelectedCats.has(key)) exportSelectedCats.delete(key); else exportSelectedCats.add(key);
+      saveExportChecked(exportSelectedCats);
+      renderExport(container);
+    });
+  });
+
+  container.querySelectorAll('.export-row [data-f]').forEach(input => {
+    input.addEventListener('input', () => {
+      const rowEl = input.closest('.export-row');
+      const id = rowEl.dataset.id;
+      exportEdits[id] = exportEdits[id] || {};
+      exportEdits[id][input.dataset.f] = input.value;
+      const row = rows.find(r => r.exportId === id);
+      if (!row) return;
+      row[input.dataset.f] = input.value;
+      rowEl.querySelector('.export-row-missing').textContent = (() => {
+        const missing = exportMissing(row);
+        return missing.length ? `Chybí: ${missing.join(', ')}` : '';
+      })();
+    });
+  });
+
+  container.querySelectorAll('.status-btn[data-lang]').forEach(btn => {
+    btn.addEventListener('click', () => { exportWebLang = btn.dataset.lang; renderExport(container); });
+  });
+
+  const printCopyBtn = container.querySelector('#exp-print-copy');
+  if (printCopyBtn) printCopyBtn.addEventListener('click', () => copyRowsToClipboard(buildPrintRows(rows), printCopyBtn));
+  const printDlBtn = container.querySelector('#exp-print-dl');
+  if (printDlBtn) printDlBtn.addEventListener('click', () => downloadXlsx(buildPrintRows(rows), 'kucharka-export-tabulka.xlsx', 'Export'));
+  const webCopyBtn = container.querySelector('#exp-web-copy');
+  if (webCopyBtn) webCopyBtn.addEventListener('click', () => copyRowsToClipboard(buildWebRows(rows, exportWebLang), webCopyBtn));
+  const webDlBtn = container.querySelector('#exp-web-dl');
+  if (webDlBtn) webDlBtn.addEventListener('click', () => downloadXlsx(buildWebRows(rows, exportWebLang), `kucharka-export-web-${exportWebLang}.xlsx`, 'Web'));
+}
+
 // ── NAVIGATION ──
 function showView(view) {
   document.getElementById('list-view').style.display = view === 'recipes' ? 'block' : 'none';
   document.getElementById('bottles-view').style.display = view === 'bottles' ? 'block' : 'none';
   document.getElementById('setup-view').style.display = view === 'setup' ? 'block' : 'none';
   document.getElementById('concepts-view').style.display = view === 'koncepty' ? 'block' : 'none';
+  document.getElementById('manual-view').style.display = view === 'manual' ? 'block' : 'none';
   document.querySelector('.tabs').style.display = view === 'recipes' ? 'flex' : 'none';
   currentView = view;
 
@@ -1233,6 +1549,7 @@ function showView(view) {
 // ── INIT ──
 document.addEventListener('DOMContentLoaded', () => {
   loadData();
+  loadConcepts().then(updateConceptsNavBadge);
 
   document.getElementById('search').addEventListener('input', () => {
     if (currentView === 'recipes') renderList();

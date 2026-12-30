@@ -101,11 +101,12 @@ async function resolveSheetTitle(authHeader, gid) {
   return sheet.properties.title;
 }
 
-// values.append's "find the table, then append below it" heuristic turned
-// out to pick the wrong column start on a sheet whose real table is
-// narrower than the given range (data landed 8 columns too far right).
-// Instead: read column B to find the first truly empty row ourselves, then
-// values.update an explicit A{row}:K{row+n} range — no ambiguity left.
+// Rows pushed from the app land at the top (row 2, right under the header)
+// instead of the bottom — insertDimension shifts everything else down first,
+// then values.update writes into the freshly opened rows. Explicit A2:K{n}
+// range (not values.append's "find the table" heuristic) for the same reason
+// as before: that heuristic once picked the wrong column start on a sheet
+// whose real table is narrower than the given range.
 // gid/numCols let this target either Signatures (11 cols) or OLD signatures
 // (7 cols, different column order) — whichever tab the rows are already
 // shaped for.
@@ -114,15 +115,27 @@ async function appendToSheet(env, rows, gid = LIVE_SHEET_GID, numCols = SHEET_CO
   const authHeader = { authorization: `Bearer ${token}` };
   const sheetName = await resolveSheetTitle(authHeader, gid);
 
-  const colBRes = await fetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(`'${sheetName}'!B:B`)}`,
-    { headers: authHeader },
+  const insertRes = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}:batchUpdate`,
+    {
+      method: 'POST',
+      headers: { ...authHeader, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        requests: [{
+          insertDimension: {
+            range: { sheetId: gid, dimension: 'ROWS', startIndex: 1, endIndex: 1 + rows.length },
+            inheritFromBefore: false,
+          },
+        }],
+      }),
+    },
   );
-  const colBData = await colBRes.json();
-  if (!colBRes.ok) throw new Error(colBData.error?.message || 'Nepodařilo se přečíst list.');
-  const nextRow = (colBData.values?.length || 0) + 1;
+  if (!insertRes.ok) {
+    const insertData = await insertRes.json().catch(() => ({}));
+    throw new Error(insertData.error?.message || 'Nepodařilo se vložit nové řádky.');
+  }
 
-  const range = `'${sheetName}'!A${nextRow}:${String.fromCharCode(64 + numCols)}${nextRow + rows.length - 1}`;
+  const range = `'${sheetName}'!A2:${String.fromCharCode(64 + numCols)}${1 + rows.length}`;
   const res = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`,
     {
@@ -197,6 +210,32 @@ export default {
       } catch (err) {
         return json({ error: err.message || 'Zápis do Sheetu selhal.' }, 502);
       }
+    }
+
+    // Lets the team re-trigger the Sheet→recipes.json sync from inside the
+    // app instead of going to GitHub Actions — e.g. right after "Nahrát do
+    // Sheetu" so the new drinks show up without waiting for the next cron.
+    // GITHUB_DISPATCH_TOKEN is a fine-grained PAT scoped to just this repo
+    // (Actions: read/write), separate from the SSH key used for git push.
+    if (url.pathname === '/api/trigger-sync' && request.method === 'POST') {
+      if (!env.GITHUB_DISPATCH_TOKEN) {
+        return json({ error: 'Ruční sync není nastavený (chybí secret GITHUB_DISPATCH_TOKEN).' }, 501);
+      }
+      const res = await fetch('https://api.github.com/repos/koci-sabachova/kucharka/actions/workflows/sync-sheets.yml/dispatches', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${env.GITHUB_DISPATCH_TOKEN}`,
+          accept: 'application/vnd.github+json',
+          'content-type': 'application/json',
+          'user-agent': 'cobra-kucharka-worker',
+        },
+        body: JSON.stringify({ ref: 'main' }),
+      });
+      if (res.status !== 204) {
+        const data = await res.json().catch(() => ({}));
+        return json({ error: data.message || `GitHub API selhalo (${res.status}).` }, 502);
+      }
+      return json({ ok: true });
     }
 
     // 1.11.2026 signature swap — see comment at OLD_SIGNATURE_TAGS above.

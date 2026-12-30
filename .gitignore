@@ -1,4 +1,5 @@
 .DS_Store
+.impeccable/hook.cache.json
 
 # wrangler files
 .wrangler

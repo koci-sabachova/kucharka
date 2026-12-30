@@ -1,6 +1,7 @@
 .git
 .wrangler
 .claude
+.impeccable
 .DS_Store
 node_modules
 robuchon-handoff

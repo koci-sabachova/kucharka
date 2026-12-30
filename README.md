@@ -67,6 +67,37 @@ vrátí srozumitelnou chybu místo pádu.
 nešahá na ostrou KV namespace, takže testování nic neutrácí ani neovlivňuje
 produkční data.
 
+## Export drinků (lístek + tisková tabulka)
+
+Tab „Export" (dole v appce) zaškrtáváš kategorie (ze živého receptáře i z
+hotových konceptů) a appka z nich poskládá dva formáty:
+- **Tabulka podkladů** — stejná podoba jako list `COB_PRINT_INDD_EDIT`
+  (čeština B–D, angličtina F–H), signature drinky třemi řádky (název+cena,
+  chuťový profil, popis), ostatní jedním.
+- **Web** — jeden řádek na drink, sloupce přesně podle webového editoru
+  (Obsah webu → Drinky), CZ a EN zvlášť.
+
+Obojí jde **Zkopírovat** (tab-separated text na vložení přes Ctrl+V) nebo
+**Stáhnout** jako `.xlsx` (knihovna `vendor/xlsx.mini.min.js`, SheetJS,
+stažená a verzovaná v repu — žádná CDN závislost za běhu, žádný build krok).
+
+Pole pro lístek (chuťový profil, popis na lístek, cena, sekce, objem, platí
+od–do) se vyplňují u konceptů přímo ve formuláři "Nový drink" — u drinků už
+dávno v Sheetu appka tahle pole nemá odkud vzít, Export tab je proto jen
+zobrazí jako chybějící (neblokuje export, pole zůstane prázdné). Úpravy
+udělané přímo v Export tabu (např. potvrzení ceny) se nikam neukládají —
+platí jen pro tenhle export.
+
+Tlačítko „Synchronizovat teď" (vedle „Nahrát do Sheetu") ručně spustí
+`sync-sheets.yml` přes GitHub API (`workflow_dispatch`), pro okamžitý sync
+místo čekání na cron. Potřebuje secret `GITHUB_DISPATCH_TOKEN` — fine-grained
+PAT scoped jen na tenhle repo, oprávnění **Actions: Read and write** (GitHub
+→ Settings → Developer settings → Fine-grained tokens):
+
+```
+npx wrangler secret put GITHUB_DISPATCH_TOKEN --name cobra-kucharka
+```
+
 ## Lokální vývoj
 
 Bez `npm install`, bez buildu:
