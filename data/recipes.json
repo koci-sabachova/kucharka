@@ -701,6 +701,37 @@
     ]
   },
   {
+    "id": "millionaire-s-old-fashioned",
+    "name": "Millionaire’s old fashioned",
+    "category": "silvestr-2026",
+    "category_label": "Silvestr 2026",
+    "glass": "broušená whiskovka",
+    "garnish": "Gold caramel chocolate coin",
+    "method": "Stir",
+    "ingredients": [
+      "4 cl Flor de Cana 12yo",
+      "1 cl Kota Pandan",
+      "1 cl Salted Caramel syrup",
+      "1 dash Walnut bitters"
+    ],
+    "description": "Autor: Verča. Cukr , sůl , smetana . Alergeny: Ořech, mléko"
+  },
+  {
+    "id": "golden-midnight",
+    "name": "Golden Midnight",
+    "category": "silvestr-2026",
+    "category_label": "Silvestr 2026",
+    "glass": "Broušená longovka",
+    "garnish": "orange zest",
+    "method": "Shake, Double strain",
+    "ingredients": [
+      "4 cl Remy Martin",
+      "2 cl Meruňkový sirup",
+      "1 cl citron fresh",
+      "10 cl heřmánková soda"
+    ]
+  },
+  {
     "id": "cctv",
     "name": "CCTV",
     "category": "old_signatures",
